@@ -1,8 +1,9 @@
-//path created at Q2 -Joseph
 package org.firstinspires.ftc.teamcode.StarterBot;
 import static com.pedropathing.api.Paths.curve;
 import static com.pedropathing.api.Paths.line;
 import static com.pedropathing.ivy.Scheduler.schedule;
+import static com.pedropathing.ivy.commands.Commands.instant;
+import static com.pedropathing.ivy.commands.Commands.waitMs;
 import static com.pedropathing.ivy.groups.Groups.sequential;
 import static com.pedropathing.ivy.pedro.PedroCommands.follow;
 import com.pedropathing.api.PoseFactory;
@@ -15,38 +16,37 @@ import com.qualcomm.robotcore.eventloop.opmode.Autonomous;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import org.firstinspires.ftc.teamcode.pedro.Constants;
 
-@Autonomous(name = "CaesarStarterBot Auto", group = "Competition")
+@Autonomous(name = "Q3 Auto", group = "Competition")
 public class auto extends LinearOpMode {
+    private static final double LAUNCH_WAIT_MS = 4500;
+    private static final double FEED_POWER = 1.0;
     private final PoseFactory p = PoseFactory.degrees();
-
-    private final Pose start = p.of(58, 8.5, 270);
-    private final Pose preload = p.of(57.9642, 11.5297, 270);
-    private final Pose cornerStart = p.of(57.9642, 11.5297, -90);
-    private final Pose corner = p.of(46.3872, 12.7958, 270);
-    private final Pose sweepStart = p.of(46.3872, 12.7958, 180);
-    private final Pose sweep = p.of(8.8821, 7.389, 180);
-    private final Pose launchStart = p.of(8.8821, 7.389, 180);
-    private final Pose launch = p.of(57.3082, 127.098, 90);
-    private final Pose launchControl1 = p.of(32, 40, 0);
-    private final Pose launchControl2 = p.of(32, 118, 0);
-    private final Pose launchControl3 = p.of(31.5224, 95.4786, 0);
-    private final Pose parkStart = p.of(57.3082, 127.098, 90);
-    private final Pose park = p.of(9.6831, 105.7377, 90);
+    private final Pose start = p.of(57.9, 8.5, -90);
+    private final Pose point1 = p.of(58, 10, -90);
+    private final Pose point2 = p.of(10.5, 96, -90);
+    private final Pose point2Control1 = p.of(21.5, 37.5, 0);
 
     private Follower follower;
+    private launcher shooter;
 
     @Override
     public void runOpMode() {
         Scheduler.reset();
         follower = Constants.create(hardwareMap);
+        if (follower == null) {
+            telemetry.addLine("Pedro follower is not initializing.");
+            telemetry.update();
+            return;
+        }
+        shooter = new launcher(hardwareMap);
+
         follower.setPose(start);
         follower.update();
-
-        telemetry.addLine("Route ready");
         telemetry.update();
         waitForStart();
-
-        if (isStopRequested()) return;
+        if (isStopRequested()) {
+            return;
+        }
 
         schedule(autoRoutine());
 
@@ -54,11 +54,16 @@ public class auto extends LinearOpMode {
             follower.update();
             Scheduler.execute();
 
+            shooter.update();
+            shooter.feed(false, FEED_POWER);
+
             Pose pose = follower.pose();
             telemetry.addData("x", pose.x());
             telemetry.addData("y", pose.y());
-            telemetry.addData("heading", Math.toDegrees(pose.heading()));
-
+            telemetry.addData("heading (deg)", Math.toDegrees(pose.heading()));
+            telemetry.addData("Flywheel velocity", shooter.getFilteredVelocity());
+            telemetry.addData("Flywheel ready", shooter.isReady());
+            telemetry.addData("Feeding", shooter.isFeeding());
             if (follower.currentPath() != null) {
                 telemetry.addData("Distance remaining", follower.distanceToEndpoint());
                 telemetry.addData("Path number", follower.pathIndex());
@@ -66,41 +71,30 @@ public class auto extends LinearOpMode {
 
             telemetry.update();
         }
+
+        shooter.stop();
     }
 
     public Command autoRoutine() {
         return sequential(
-                follow(follower, preloadPath()),
-                follow(follower, cornerPath()),
-                follow(follower, sweepPath()),
-                follow(follower, launchPath()),
-                follow(follower, parkPath())
+                instant(() -> shooter.rev(launcher.TARGET_VELOCITY)),
+                follow(follower, path1()),
+
+                // Stay still and launch  pollen for 4.5 sec
+                instant(() -> shooter.setFeeding(true)),
+                waitMs(LAUNCH_WAIT_MS),
+                instant(() -> shooter.stopFlywheel()),
+
+                // Keep going through path
+                follow(follower, path2())
         );
     }
 
-    public Path preloadPath() {
-        return line(start, preload).constant(preload);
+    public Path path1() {
+        return line(start, point1).linear(start, point1);
     }
 
-    public Path cornerPath() {
-        return line(cornerStart, corner).linear(cornerStart, corner);
-    }
-
-    public Path sweepPath() {
-        return line(sweepStart, sweep).linear(sweepStart, sweep);
-    }
-
-    public Path launchPath() {
-        return curve(
-                launchStart,
-                launchControl1,
-                launchControl2,
-                launchControl3,
-                launch
-        ).linear(launchStart, launch);
-    }
-
-    public Path parkPath() {
-        return line(parkStart, park).linear(parkStart, park);
+    public Path path2() {
+        return curve(point1, point2Control1, point2).constant(point2);
     }
 }
